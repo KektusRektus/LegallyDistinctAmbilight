@@ -98,3 +98,5 @@ Settings are saved in `settings.json` next to the app.
 Tests: `.venv\Scripts\python -m unittest discover tests`
 
 Not affiliated with Philips, who own the Ambilight trademark. Hence the name.
+
+Licence: [MIT](LICENSE)
