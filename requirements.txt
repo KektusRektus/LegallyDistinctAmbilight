@@ -1,0 +1,7 @@
+numpy>=2.0
+opencv-python-headless>=4.10
+pyserial==3.5
+soundcard==0.4.6
+mss==10.2.0
+dxcam==0.3.0; sys_platform == "win32"
+platformio>=6.1
