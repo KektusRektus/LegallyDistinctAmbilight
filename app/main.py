@@ -1,12 +1,15 @@
 """LegallyDistinctAmbilight - control window. Run with run.bat."""
 import logging
 import logging.handlers
+import os
+import queue
 import sys
 import tkinter as tk
 from tkinter import colorchooser, messagebox, ttk
 
 import capture
 import colors
+import desktop
 import settings as cfg
 from audio import AudioThread
 from engine import Engine
@@ -22,7 +25,7 @@ def to_screen(rgb):
 
 
 class App:
-    def __init__(self, root, settings):
+    def __init__(self, root, settings, hidden=False, instance=None):
         self.root, self.s = root, settings
         self.monitors = capture.list_monitors()
         self._first_start()
@@ -37,12 +40,27 @@ class App:
         self._style()
         root.title("LegallyDistinctAmbilight")
         root.configure(bg=BG)
+        try:
+            from PIL import ImageTk
+            self._icon = ImageTk.PhotoImage(desktop.picture())
+            root.iconphoto(True, self._icon)
+        except ImportError:
+            logging.warning("Pillow is missing, no window icon")
         self._build()
         for thread in (*self.captures.values(), self.audio, self.link, self.engine):
             thread.start()
-        if settings["auto_connect"] and settings["port"]:
+        # Started by Windows, nobody is there to press Connect.
+        if settings["port"] and (settings["auto_connect"] or hidden):
             self.link.port = settings["port"]
-        root.protocol("WM_DELETE_WINDOW", self.close)
+        self.instance = instance
+        self.tray = desktop.Tray(lambda: self.engine.enabled)
+        root.protocol("WM_DELETE_WINDOW", self.window_closed)
+        if hidden and self.tray.icon:
+            root.withdraw()
+        else:
+            self.show()
+        self.closed = False
+        self.poll()
         self.refresh()
 
     # ---- look -----------------------------------------------------------
@@ -184,7 +202,7 @@ class App:
         ttk.Style().configure("On.TCheckbutton", background=BG, font=("Segoe UI", 11, "bold"))
         ttk.Style().map("On.TCheckbutton", background=[("active", BG)])
         ttk.Checkbutton(top, text="Lights on", variable=self.on, style="On.TCheckbutton",
-                        command=lambda: setattr(self.engine, "enabled", self.on.get())).pack(side="left")
+                        command=lambda: self.lights(self.on.get())).pack(side="left")
         self.port_status = tk.Label(top, bg=BG, fg=DIM, font=("Segoe UI", 10))
         self.port_status.pack(side="right")
         self.canvas = tk.Canvas(self.root, width=520, height=300, bg="#0c0b0a", highlightthickness=0)
@@ -193,7 +211,7 @@ class App:
         book = self.book = ttk.Notebook(self.root)
         book.pack(fill="x", padx=14, pady=6)
         tabs = {}
-        for name in ("Lights", "Sound", "Monitors", "Colour", "Connection"):
+        for name in ("Lights", "Sound", "Monitors", "Colour", "Connection", "App"):
             tabs[name] = ttk.Frame(book, padding=(0, 8))
             if name == "Monitors":
                 self.strip_tab = tabs[name]
@@ -203,6 +221,7 @@ class App:
         self._strip()
         self._colour(tabs["Colour"])
         self._connection(tabs["Connection"])
+        self._app(tabs["App"])
         self.info = tk.Label(self.root, bg=BG, fg=DIM, anchor="w", justify="left", font=("Segoe UI", 9))
         self.info.pack(fill="x", padx=14, pady=(0, 10))
         book.bind("<<NotebookTabChanged>>", lambda _e: self.test(None))
@@ -476,7 +495,65 @@ class App:
         self.note(tab, "Set this below what your LED power supply can deliver. The Nano dims the "
                        "LEDs to stay under it (estimate: 20 mA per colour per zone).")
 
+    def _app(self, tab):
+        box = self.row(tab, "")
+        start = tk.BooleanVar(value=desktop.autostart() is not None)
+
+        def changed():
+            try:
+                desktop.set_autostart(start.get())
+            except OSError as err:
+                messagebox.showerror("Start with Windows", f"Windows refused the change: {err}")
+            start.set(desktop.autostart() is not None)
+
+        ttk.Checkbutton(box, text="Start with Windows, in the tray", variable=start,
+                        command=changed).pack(anchor="w")
+        self.check(tab, "Keep running in the tray when the window is closed", "close_to_tray")
+        self.note(tab, "Started by Windows, the app connects to the last USB port by itself. "
+                       "To quit, right-click the tray icon.")
+        box = self.row(tab, "")
+        ttk.Button(box, text="Quit now", command=self.close).pack(anchor="w")
+
     # ---- actions --------------------------------------------------------
+    def lights(self, on):
+        self.engine.enabled = on
+        self.on.set(on)
+        self.tray.refresh_menu()
+
+    def show(self):
+        self.root.deiconify()
+        self.root.lift()
+        self.root.focus_force()
+
+    def window_closed(self):
+        if not (self.tray.icon and self.s["close_to_tray"]):
+            self.close()
+            return
+        self.test(None)         # never leave a test pattern on by accident
+        self.root.withdraw()
+        if self.s["tray_hint"]:
+            self.changed("tray_hint", False)
+            self.tray.say("Still running here. Right-click the icon to quit.")
+
+    def poll(self):
+        """Requests from the tray icon, or from a second start of the app."""
+        if self.instance and self.instance.asked():
+            self.show()
+        try:
+            while not self.closed:
+                request = self.tray.requests.get_nowait()
+                if request == "show":
+                    self.show()
+                elif request == "lights":
+                    self.lights(not self.engine.enabled)
+                elif request == "quit":
+                    self.close()
+        except queue.Empty:
+            pass
+        if not self.closed:
+            self.tray.update(self.link.status)
+            self.root.after(100, self.poll)
+
     def walk(self, direction):
         n = len(cfg.zones_of(self.s["screens"].get(self.pin)))
         if n:
@@ -489,8 +566,8 @@ class App:
         self.engine.test = what
 
     def refresh(self):
-        if self.root.state() == "iconic":   # minimised: nothing to draw
-            self.root.after(500, self.refresh)
+        if self.root.state() != "normal" and self.root.state() != "zoomed":     # hidden: nothing to draw
+            self.refresh_job = self.root.after(500, self.refresh)
             return
         self.ticks += 1
         if self.ticks % 60 == 0:            # follow monitors being moved or switched off
@@ -515,7 +592,7 @@ class App:
                               f"  |  link errors: {self.link.errors}\n"
                               f"Sudden jumps sent by the app: {self.engine.jumps}"
                               + (f", last at {self.engine.last_jump}" if self.engine.jumps else ""))
-        self.root.after(50, self.refresh)
+        self.refresh_job = self.root.after(50, self.refresh)
 
     def _boxes(self):
         """Where each strip's monitor is drawn: same arrangement as in Windows."""
@@ -570,7 +647,10 @@ class App:
                           text="Add a monitor in the Monitors tab")
 
     def close(self):
+        self.closed = True
+        self.root.after_cancel(self.refresh_job)
         self.save()
+        self.tray.close()
         for thread in (self.engine, self.link, *self.captures.values(), self.audio):
             thread.stop.set()
         self.link.join(1.5)  # gives it time to switch the lights off
@@ -589,9 +669,20 @@ def main():
             ctypes.windll.shcore.SetProcessDpiAwareness(2)
         except OSError:
             pass
+    instance = desktop.SingleInstance()
+    if not instance.first:
+        instance.ask_to_show()
+        return
+    try:
+        desktop.repair_autostart()
+    except OSError as err:
+        logging.warning("start with Windows: %s", err)
     root = tk.Tk()
-    App(root, cfg.load())
+    root.withdraw()     # built out of sight, shown when it is ready
+    App(root, cfg.load(), hidden="--tray" in sys.argv[1:], instance=instance)
     root.mainloop()
+    logging.shutdown()
+    os._exit(0)     # a stuck driver thread must not keep a hidden copy alive
 
 
 if __name__ == "__main__":

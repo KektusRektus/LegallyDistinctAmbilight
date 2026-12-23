@@ -13,7 +13,7 @@ TIMINGS = ("A - short pulses", "B - medium pulses", "C - slow (400 kHz)")
 WHEN_BLACK = ("Follow the sound", "Static colour", "Stay dark")
 
 DEFAULTS = {
-    "port": "", "auto_connect": False,
+    "port": "", "auto_connect": False, "close_to_tray": True, "tray_hint": True,
     "order": "GRB",
     "timing": TIMINGS[1],
     "mode": "Screen + bass", "when_black": "Follow the sound", "colour": "#ff9a3c",

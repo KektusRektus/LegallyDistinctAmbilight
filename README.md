@@ -7,6 +7,7 @@ picture, an Arduino Nano drives the strips.
 - **Works out the LEDs for you** from the screen size and the strip's LED density
 - **Screen, sound or both:** picture, picture + bass, spectrum, pulse, static colour
 - **No level shifter and no LED library**, just a Nano and a few resistors
+- Lives in the tray and can start with Windows
 - Current limit, fade-out when the PC goes quiet, limit on fast flashing
 
 ![The app with three monitors](docs/screenshot.png)
@@ -59,6 +60,10 @@ Switch the LED supply off while you work.
    - use LED test to check the start corner and direction
 6. **Connection** tab: set the current limit below what your supply can deliver.
 
+7. **App** tab, optional: start with Windows. The app then starts in the tray and
+   connects by itself.
+
+Closing the window keeps the lights running. To quit, right-click the tray icon.
 Settings are saved in `settings.json` next to the app.
 
 ## Limits
@@ -92,6 +97,7 @@ Settings are saved in `settings.json` next to the app.
 | `app/colors.py` | Turns screen edges into zone colours, ignores black cinema bars |
 | `app/audio.py` | Listens to what the PC plays, no microphone needed |
 | `app/engine.py` | Mixes picture and sound 60 times per second |
+| `app/desktop.py` | Tray icon, start with Windows, one running copy |
 | `app/link.py` | Sends each frame with a checksum and waits for the Nano's reply |
 | `firmware/src/main.cpp` | Checks each frame, limits the current, drives the strips |
 

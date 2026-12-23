@@ -6,8 +6,8 @@ jobs:
   firmware:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - run: pip install platformio
@@ -15,10 +15,12 @@ jobs:
   app:
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
         with:
           python-version: "3.13"
       - run: pip install -r requirements.txt
       - run: python -m unittest discover tests
       - run: python -c "import sys; sys.path.insert(0, 'app'); import main, dxcam, soundcard"
+      - run: python tests/windows_smoke.py
+        timeout-minutes: 3

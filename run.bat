@@ -2,7 +2,8 @@
 setlocal
 cd /d "%~dp0"
 if not exist ".venv\Scripts\python.exe" call :setup || goto :fail
-if not exist ".venv\ready.txt" call :packages || goto :fail
+rem Install again whenever the list of packages has changed.
+fc requirements.txt ".venv\installed.txt" >nul 2>nul || call :packages || goto :fail
 start "" ".venv\Scripts\pythonw.exe" "app\main.py"
 exit /b 0
 
@@ -18,6 +19,7 @@ exit /b 0
 :packages
 echo Installing packages, this takes a minute...
 ".venv\Scripts\python.exe" -m pip install --disable-pip-version-check -r requirements.txt || exit /b 1
+copy /y requirements.txt ".venv\installed.txt" >nul
 echo ok> ".venv\ready.txt"
 exit /b 0
 
